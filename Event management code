@@ -1,0 +1,230 @@
+# =============================
+# Intelligent Event Management Platform
+# Full Stack Reference Implementation
+# Backend: Flask + MySQL
+# Frontend: React.js + Axios + Three.js
+# Chatbot: Python (Rule-based demo)
+# =============================
+
+############################################
+# DATABASE SCHEMA (MySQL)
+############################################
+
+-- database.sql
+CREATE DATABASE event_management;
+USE event_management;
+
+CREATE TABLE users (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100),
+    email VARCHAR(100) UNIQUE,
+    password VARCHAR(255),
+    role ENUM('user','admin') DEFAULT 'user'
+);
+
+CREATE TABLE vendors (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100),
+    service_type VARCHAR(100),
+    price_per_event INT,
+    rating FLOAT
+);
+
+CREATE TABLE events (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT,
+    event_type VARCHAR(100),
+    budget INT,
+    event_date DATE,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+);
+
+CREATE TABLE bookings (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    event_id INT,
+    vendor_id INT,
+    status VARCHAR(50),
+    FOREIGN KEY (event_id) REFERENCES events(id),
+    FOREIGN KEY (vendor_id) REFERENCES vendors(id)
+);
+
+############################################
+# BACKEND – FLASK
+############################################
+
+# app.py
+from flask import Flask, request, jsonify
+from flask_cors import CORS
+import mysql.connector
+
+app = Flask(__name__)
+CORS(app)
+
+conn = mysql.connector.connect(
+    host="localhost",
+    user="root",
+    password="password",
+    database="event_management"
+)
+
+# ---------------- Vendors API ----------------
+@app.route('/vendors', methods=['GET'])
+def get_vendors():
+    service = request.args.get('service')
+    cursor = conn.cursor(dictionary=True)
+    if service:
+        cursor.execute("SELECT * FROM vendors WHERE service_type=%s", (service,))
+    else:
+        cursor.execute("SELECT * FROM vendors")
+    return jsonify(cursor.fetchall())
+
+# ---------------- Budget Estimation ----------------
+@app.route('/estimate', methods=['POST'])
+def estimate_budget():
+    data = request.json
+    vendor_count = data['vendors']
+    avg_cost = 15000
+    return jsonify({"estimated_cost": vendor_count * avg_cost})
+
+# ---------------- Booking API ----------------
+@app.route('/book', methods=['POST'])
+def book_vendor():
+    data = request.json
+    cursor = conn.cursor()
+    cursor.execute(
+        "INSERT INTO bookings(event_id, vendor_id, status) VALUES (%s,%s,%s)",
+        (data['event_id'], data['vendor_id'], 'CONFIRMED')
+    )
+    conn.commit()
+    return jsonify({"message": "Vendor booked successfully"})
+
+# ---------------- Chatbot ----------------
+@app.route('/chat', methods=['POST'])
+def chatbot():
+    msg = request.json['message'].lower()
+    if "budget" in msg:
+        return jsonify({"reply": "Please provide event type and guest count."})
+    if "vendor" in msg:
+        return jsonify({"reply": "You can filter vendors by service type."})
+    return jsonify({"reply": "I am here to help with your event planning."})
+
+if __name__ == '__main__':
+    app.run(debug=True)
+
+############################################
+# FRONTEND – REACT
+############################################
+
+// src/App.js
+import React from 'react';
+import VendorList from './VendorList';
+import Chatbot from './Chatbot';
+import Event3D from './Event3D';
+
+function App() {
+  return (
+    <div>
+      <h1>Intelligent Event Management</h1>
+      <VendorList />
+      <Chatbot />
+      <Event3D />
+    </div>
+  );
+}
+
+export default App;
+
+// src/VendorList.js
+import React, { useEffect, useState } from 'react';
+import axios from 'axios';
+
+function VendorList() {
+  const [vendors, setVendors] = useState([]);
+
+  useEffect(() => {
+    axios.get('http://localhost:5000/vendors')
+      .then(res => setVendors(res.data));
+  }, []);
+
+  return (
+    <div>
+      <h2>Vendors</h2>
+      <ul>
+        {vendors.map(v => (
+          <li key={v.id}>{v.name} - {v.service_type}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+export default VendorList;
+
+// src/Chatbot.js
+import React, { useState } from 'react';
+import axios from 'axios';
+
+function Chatbot() {
+  const [msg, setMsg] = useState('');
+  const [reply, setReply] = useState('');
+
+  const send = () => {
+    axios.post('http://localhost:5000/chat', { message: msg })
+      .then(res => setReply(res.data.reply));
+  };
+
+  return (
+    <div>
+      <h2>Chatbot</h2>
+      <input onChange={e => setMsg(e.target.value)} />
+      <button onClick={send}>Send</button>
+      <p>{reply}</p>
+    </div>
+  );
+}
+
+export default Chatbot;
+
+############################################
+# 3D EVENT LAYOUT – THREE.JS
+############################################
+
+// src/Event3D.js
+import React, { useEffect } from 'react';
+import * as THREE from 'three';
+
+function Event3D() {
+  useEffect(() => {
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(75, 400/300, 0.1, 1000);
+    const renderer = new THREE.WebGLRenderer();
+    renderer.setSize(400, 300);
+    document.getElementById('three').appendChild(renderer.domElement);
+
+    const geometry = new THREE.BoxGeometry();
+    const material = new THREE.MeshBasicMaterial({ color: 0x00ff00 });
+    const cube = new THREE.Mesh(geometry, material);
+    scene.add(cube);
+    camera.position.z = 5;
+
+    const animate = function () {
+      requestAnimationFrame(animate);
+      cube.rotation.x += 0.01;
+      cube.rotation.y += 0.01;
+      renderer.render(scene, camera);
+    };
+    animate();
+  }, []);
+
+  return <div id="three"></div>;
+}
+
+export default Event3D;
+
+############################################
+# HOW TO RUN
+############################################
+# 1. Import database.sql into MySQL
+# 2. Run backend: python app.py
+# 3. Create React app, replace src files, run: npm start
+# 4. Access UI at http://localhost:3000
